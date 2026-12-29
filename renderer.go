@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
 )
@@ -19,7 +21,7 @@ func NewRenderer(options ...Option) *Renderer {
 	r := &Renderer{
 		config:               NewConfig(),
 		rc:                   renderContext{},
-		maxKind:              20, // a random number slightly larger than the number of default ast kinds
+		maxKind:              int(extast.KindTableCell), // last table node kind
 		nodeRendererFuncsTmp: map[ast.NodeKind]renderer.NodeRendererFunc{},
 	}
 	for _, opt := range options {
@@ -56,7 +58,11 @@ func (r *Renderer) AddOptions(opts ...renderer.Option) {
 	for i := l - 1; i >= 0; i-- {
 		v := config.NodeRenderers[i]
 		nr, _ := v.Value.(renderer.NodeRenderer)
-		nr.RegisterFuncs(r)
+		// extension.Table installs HTML output alongside its parser. Keep
+		// our Markdown defaults, but let custom table renderers override them.
+		if _, html := nr.(*extension.TableHTMLRenderer); !html {
+			nr.RegisterFuncs(r)
+		}
 	}
 }
 
@@ -85,6 +91,11 @@ func (r *Renderer) Render(w io.Writer, source []byte, n ast.Node) error {
 		r.nodeRendererFuncs[ast.KindParagraph] = r.renderBlockSeparator
 		r.nodeRendererFuncs[ast.KindTextBlock] = r.renderBlockSeparator
 		r.nodeRendererFuncs[ast.KindThematicBreak] = r.chainRenderers(r.renderBlockSeparator, r.renderThematicBreak)
+
+		r.nodeRendererFuncs[extast.KindTable] = r.renderBlockSeparator
+		r.nodeRendererFuncs[extast.KindTableHeader] = r.renderTableRow
+		r.nodeRendererFuncs[extast.KindTableRow] = r.renderTableRow
+		r.nodeRendererFuncs[extast.KindTableCell] = r.renderTableCell
 
 		// inlines
 		r.nodeRendererFuncs[ast.KindAutoLink] = r.renderAutoLink
@@ -146,6 +157,9 @@ func (r *Renderer) renderBlockSeparator(node ast.Node, entering bool) ast.WalkSt
 }
 
 func (r *Renderer) hasBlankPreviousLines(node ast.Node) bool {
+	if node.Kind() == extast.KindTable && node.HasChildren() {
+		return node.HasBlankPreviousLines() || r.blankBeforeTable(node.FirstChild().Pos())
+	}
 	prev := node.PreviousSibling()
 	fcb, ok := prev.(*ast.FencedCodeBlock)
 	// If the previous node wasn't a fenced block, we can just use the normal
@@ -336,6 +350,11 @@ func (r *Renderer) renderText(node ast.Node, entering bool) ast.WalkStatus {
 	n := node.(*ast.Text)
 	if entering {
 		text := n.Value(r.rc.source)
+		// Goldmark strips the backslash from escaped pipes in table code
+		// spans, but leaves the escapes in ordinary text intact.
+		if r.rc.inTableCell && n.Parent().Kind() == ast.KindCodeSpan {
+			text = bytes.ReplaceAll(text, []byte("|"), []byte(`\|`))
+		}
 
 		r.rc.writer.WriteBytes(text)
 		if n.SoftLineBreak() {
@@ -351,7 +370,12 @@ func (r *Renderer) renderText(node ast.Node, entering bool) ast.WalkStatus {
 func (r *Renderer) renderString(node ast.Node, entering bool) ast.WalkStatus {
 	n := node.(*ast.String)
 	if entering {
-		r.rc.writer.WriteBytes(n.Value)
+		value := n.Value
+		if r.rc.inTableCell {
+			// AST transformers can insert literal pipes into a cell.
+			value = bytes.ReplaceAll(value, []byte("|"), []byte(`\|`))
+		}
+		r.rc.writer.WriteBytes(value)
 	}
 	return ast.WalkContinue
 }
@@ -527,6 +551,7 @@ type renderContext struct {
 	// listMarkers is the marker character used for the current list
 	lists           []listContext
 	codeSpanContext codeSpanContext
+	inTableCell     bool
 }
 
 type listContext struct {

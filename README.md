@@ -34,6 +34,18 @@ if err != nil {
 log.Print(buf.String()) // # My Document Title
 ```
 
+### Tables
+
+Enable Goldmark's table parser to format GitHub Flavored Markdown tables. The Markdown renderer
+preserves column alignment, inline formatting and escaped pipes, including pipes in code spans.
+
+```go
+md := goldmark.New(
+  goldmark.WithRenderer(markdown.NewRenderer()),
+  goldmark.WithExtensions(extension.Table), // github.com/yuin/goldmark/extension
+)
+```
+
 ### Options
 
 You can control the style of various markdown elements via functional options that are passed to
