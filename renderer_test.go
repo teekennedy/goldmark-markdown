@@ -335,6 +335,30 @@ func TestRenderedOutput(t *testing.T) {
 		},
 		// Emphasis
 		{
+			"Default emphasis style",
+			nil,
+			"_hello_ __world__",
+			"*hello* **world**\n",
+		},
+		{
+			"Underscore emphasis",
+			[]goldmark.Option{goldmark.WithRendererOptions(WithEmphasisStyle(EmphasisStyleUnderscore))},
+			"(*hello*) **world** and ***both***",
+			"(_hello_) __world__ and ___both___\n",
+		},
+		{
+			"Underscore emphasis keeps distinct delimiters",
+			[]goldmark.Option{goldmark.WithRendererOptions(WithEmphasisStyle(EmphasisStyleUnderscore))},
+			"*_a* *b_* *foo*_*bar* **one**_two_ _three_**four** _*a*_ *_b_*",
+			"*_a* *b_* *foo*_*bar* **one**_two_ _three_**four** _*a*_ *_b_*\n",
+		},
+		{
+			"Intraword emphasis keeps asterisks",
+			[]goldmark.Option{goldmark.WithRendererOptions(WithEmphasisStyle(EmphasisStyleUnderscore))},
+			"pre*fix* *foo*bar 漢**字**",
+			"pre*fix* *foo*bar 漢**字**\n",
+		},
+		{
 			"Emphasis",
 			nil,
 			"*emph*",

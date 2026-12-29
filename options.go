@@ -8,6 +8,7 @@ import (
 type Config struct {
 	IndentStyle
 	HeadingStyle
+	EmphasisStyle
 	ThematicBreakStyle
 	ThematicBreakLength
 	NestedListLength
@@ -19,6 +20,7 @@ func NewConfig(options ...Option) *Config {
 	c := &Config{
 		IndentStyle:         IndentStyle(IndentStyleSpaces),
 		HeadingStyle:        HeadingStyle(HeadingStyleATX),
+		EmphasisStyle:       EmphasisStyleAsterisk,
 		ThematicBreakStyle:  ThematicBreakStyle(ThematicBreakStyleDashed),
 		ThematicBreakLength: ThematicBreakLength(ThematicBreakLengthMinimum),
 		NestedListLength:    NestedListLength(NestedListLengthMinimum),
@@ -36,6 +38,8 @@ func (c *Config) SetOption(name renderer.OptionName, value interface{}) {
 		c.IndentStyle = value.(IndentStyle)
 	case optHeadingStyle:
 		c.HeadingStyle = value.(HeadingStyle)
+	case optEmphasisStyle:
+		c.EmphasisStyle = value.(EmphasisStyle)
 	case optThematicBreakStyle:
 		c.ThematicBreakStyle = value.(ThematicBreakStyle)
 	case optThematicBreakLength:
@@ -149,6 +153,39 @@ func WithHeadingStyle(style HeadingStyle) interface {
 	Option
 } {
 	return &withHeadingStyle{style}
+}
+
+// ============================================================================
+// EmphasisStyle Option
+// ============================================================================
+
+const optEmphasisStyle renderer.OptionName = "EmphasisStyle"
+
+// EmphasisStyle selects the delimiter for emphasis and strong emphasis.
+type EmphasisStyle int
+
+const (
+	// EmphasisStyleAsterisk uses asterisks by default.
+	EmphasisStyleAsterisk = iota
+	// EmphasisStyleUnderscore uses underscores except within words.
+	EmphasisStyleUnderscore
+)
+
+type withEmphasisStyle struct {
+	value EmphasisStyle
+}
+
+func (o *withEmphasisStyle) SetConfig(c *renderer.Config) {
+	c.Options[optEmphasisStyle] = o.value
+}
+
+func (o *withEmphasisStyle) SetMarkdownOption(c *Config) {
+	c.EmphasisStyle = o.value
+}
+
+// WithEmphasisStyle sets the delimiter for emphasis and strong emphasis.
+func WithEmphasisStyle(style EmphasisStyle) Option {
+	return &withEmphasisStyle{style}
 }
 
 // ============================================================================
