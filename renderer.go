@@ -35,7 +35,7 @@ type Renderer struct {
 	nodeRendererFuncsTmp map[ast.NodeKind]renderer.NodeRendererFunc
 	maxKind              int
 	nodeRendererFuncs    []nodeRenderer
-	initSync             sync.Once
+	workers              sync.Pool
 }
 
 var _ renderer.Renderer = &Renderer{}
@@ -69,8 +69,25 @@ func (r *Renderer) Register(kind ast.NodeKind, fun renderer.NodeRendererFunc) {
 
 // Render implements renderer.Renderer.Render
 func (r *Renderer) Render(w io.Writer, source []byte, n ast.Node) error {
+	// Node renderers are bound methods that share the receiver's context.
+	// Reuse their dispatch table, but never share it across active renders.
+	worker, _ := r.workers.Get().(*Renderer)
+	if worker == nil {
+		worker = &Renderer{
+			config:               r.config,
+			maxKind:              r.maxKind,
+			nodeRendererFuncsTmp: r.nodeRendererFuncsTmp,
+		}
+	}
+	err := worker.render(w, source, n)
+	worker.rc = renderContext{} // Release the source and output before pooling.
+	r.workers.Put(worker)
+	return err
+}
+
+func (r *Renderer) render(w io.Writer, source []byte, n ast.Node) error {
 	r.rc = newRenderContext(w, source, r.config)
-	r.initSync.Do(func() {
+	if r.nodeRendererFuncs == nil {
 		r.nodeRendererFuncs = make([]nodeRenderer, r.maxKind+1)
 		// add default functions
 		// blocks
@@ -101,7 +118,7 @@ func (r *Renderer) Render(w io.Writer, source []byte, n ast.Node) error {
 			r.nodeRendererFuncs[kind] = r.transform(fun)
 		}
 		r.nodeRendererFuncsTmp = nil
-	})
+	}
 	return ast.Walk(n, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		return r.nodeRendererFuncs[n.Kind()](n, entering), r.rc.writer.Err()
 	})
