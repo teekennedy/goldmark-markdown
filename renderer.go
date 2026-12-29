@@ -8,10 +8,12 @@ import (
 	"slices"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // NewRenderer returns a new markdown Renderer that is configured by default values.
@@ -516,8 +518,55 @@ func (r *Renderer) renderCodeSpan(node ast.Node, entering bool) ast.WalkStatus {
 
 func (r *Renderer) renderEmphasis(node ast.Node, entering bool) ast.WalkStatus {
 	n := node.(*ast.Emphasis)
-	r.rc.writer.WriteBytes(bytes.Repeat([]byte{'*'}, n.Level))
+	marker := byte('*')
+	if r.config.EmphasisStyle == EmphasisStyleUnderscore && r.canUseUnderscores(n) {
+		marker = '_'
+	}
+	r.rc.writer.WriteBytes(bytes.Repeat([]byte{marker}, n.Level))
 	return ast.WalkContinue
+}
+
+// CommonMark disallows intraword underscore emphasis. Check both sides so
+// the opening and closing delimiters always match.
+func (r *Renderer) canUseUnderscores(n *ast.Emphasis) bool {
+	// Keep existing underscore delimiters, but avoid merging asterisks
+	// into adjacent underscores or another emphasis run.
+	source := r.rc.source
+	usesUnderscores := func(node ast.Node) bool {
+		em, ok := node.(*ast.Emphasis)
+		return ok && em.Pos() >= 0 && em.Pos() < len(source) && source[em.Pos()] == '_'
+	}
+	if usesUnderscores(n) {
+		return true
+	}
+	if _, ok := n.PreviousSibling().(*ast.Emphasis); ok {
+		return false
+	}
+	if _, ok := n.NextSibling().(*ast.Emphasis); ok {
+		return false
+	}
+	if usesUnderscores(n.Parent()) || usesUnderscores(n.FirstChild()) || usesUnderscores(n.LastChild()) {
+		return false
+	}
+	if first, ok := n.FirstChild().(*ast.Text); ok && bytes.HasPrefix(first.Value(source), []byte("_")) {
+		return false
+	}
+	if last, ok := n.LastChild().(*ast.Text); ok && bytes.HasSuffix(last.Value(source), []byte("_")) {
+		return false
+	}
+	if prev, ok := n.PreviousSibling().(*ast.Text); ok && !prev.SoftLineBreak() && !prev.HardLineBreak() {
+		c, _ := utf8.DecodeLastRune(prev.Value(source))
+		if c == '_' || (!util.IsSpaceRune(c) && !util.IsPunctRune(c)) {
+			return false
+		}
+	}
+	if next, ok := n.NextSibling().(*ast.Text); ok {
+		c, _ := utf8.DecodeRune(next.Value(source))
+		if c == '_' || (!util.IsSpaceRune(c) && !util.IsPunctRune(c)) {
+			return false
+		}
+	}
+	return true
 }
 
 type renderContext struct {

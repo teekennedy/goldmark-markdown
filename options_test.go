@@ -25,6 +25,7 @@ func TestRendererOptions(t *testing.T) {
 			[]Option{
 				WithIndentStyle(IndentStyleSpaces),
 				WithHeadingStyle(HeadingStyleATX),
+				WithEmphasisStyle(EmphasisStyleAsterisk),
 				WithThematicBreakStyle(ThematicBreakStyleDashed),
 				WithThematicBreakLength(ThematicBreakLengthMinimum),
 				WithNestedListLength(NestedListLengthMinimum),
@@ -36,6 +37,11 @@ func TestRendererOptions(t *testing.T) {
 			"Tab indent",
 			[]Option{WithIndentStyle(IndentStyleTabs)},
 			NewConfig(WithIndentStyle(IndentStyleTabs)),
+		},
+		{
+			"Underscore emphasis",
+			[]Option{WithEmphasisStyle(EmphasisStyleUnderscore)},
+			NewConfig(WithEmphasisStyle(EmphasisStyleUnderscore)),
 		},
 		{
 			"Underlined thematic breaks",
